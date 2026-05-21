@@ -1,0 +1,10 @@
+import express from 'express';
+import Todo from '../models/Todo.js';
+import { protect } from '../middleware/auth.js';
+import { redis } from '../config/redis.js';
+const router=express.Router(); router.use(protect);
+router.get('/',async(req,res)=>{const key=`todos:${req.user._id}`; const cached=await redis.get(key); if(cached) return res.json({success:true,todos:JSON.parse(cached)}); const todos=await Todo.find({user:req.user._id}).sort('-createdAt'); await redis.set(key,JSON.stringify(todos),'EX',60); res.json({success:true,todos});});
+router.post('/',async(req,res)=>{const count=await Todo.countDocuments({user:req.user._id}); if(!req.user.premium && count>=3) return res.status(402).json({success:false,message:'Free limit reached. Upgrade to premium.'}); const todo=await Todo.create({user:req.user._id,title:req.body.title}); await redis.del(`todos:${req.user._id}`); res.json({success:true,todo});});
+router.patch('/:id',async(req,res)=>{const todo=await Todo.findOneAndUpdate({_id:req.params.id,user:req.user._id},req.body,{new:true}); await redis.del(`todos:${req.user._id}`); res.json({success:true,todo});});
+router.delete('/:id',async(req,res)=>{await Todo.deleteOne({_id:req.params.id,user:req.user._id}); await redis.del(`todos:${req.user._id}`); res.json({success:true});});
+export default router;
